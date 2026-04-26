@@ -75,6 +75,11 @@
       ticket = pkgs.callPackage ./nix/package.nix {};
     });
 
-    formatter = forEachSupportedSystem ({pkgs, ...}: pkgs.nixfmt);
+    homeManagerModules = {
+      default = self.homeManagerModules.ticket;
+      ticket = import ./nix/flake-hm-module.nix self;
+    };
+
+    formatter = forEachSupportedSystem ({pkgs, ...}: pkgs.alejandra);
   };
 }
