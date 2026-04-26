@@ -18,6 +18,7 @@ use typst_as_lib::{TypstEngine, typst_kit_options::TypstKitFontOptions};
 static CONFIG_FILE_NAME: &str = "config.toml";
 static CONFIG_HOME_DIR: &str = ".config/ticket";
 static DEFAULT_PORT: u16 = 9100;
+static DEFAULT_WIDTH: u32 = 576; // 8 * 72mm
 static TYPST_TEMPLATE_FILE: &str = include_str!("./ticket.typ");
 
 // **===================================**
@@ -150,7 +151,10 @@ fn get_working_config(args: &Args) -> Config {
             args.port
                 .unwrap_or(file_config.port.unwrap_or(DEFAULT_PORT)),
         ),
-        width: args.width.or(file_config.width),
+        width: Some(
+            args.width
+                .unwrap_or(file_config.width.unwrap_or(DEFAULT_WIDTH)),
+        ),
     }
 }
 
@@ -270,6 +274,7 @@ fn main() -> Result<()> {
         let config = get_working_config(&args);
 
         let port = config.port.unwrap_or(DEFAULT_PORT);
+        let width = config.width.unwrap_or(DEFAULT_WIDTH);
 
         let ip_addr = config.ip_addr.unwrap_or_else(|| {
             Args::command().error(
@@ -280,17 +285,6 @@ fn main() -> Result<()> {
                 ),
             ).exit();
         });
-
-        let width =
-            config.width.unwrap_or_else(|| {
-                Args::command().error(
-                clap::error::ErrorKind::MissingRequiredArgument,
-                format!(
-                    "The '--width' argument is required if a defualt is not set in '~/{}/{}'.",
-                    CONFIG_HOME_DIR, CONFIG_FILE_NAME
-                ),
-            ).exit();
-            });
 
         (ip_addr, port, width)
     };
