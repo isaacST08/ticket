@@ -1,6 +1,8 @@
 {
   lib,
   rustPlatform,
+  stdenv,
+  installShellFiles,
 }:
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "ticket";
@@ -8,7 +10,19 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   src = ../.;
 
-  cargoHash = "sha256-6Wu92PZgJ1poSCUSFtVGRDxT07oTlH8Aci3pPpG5Yis=";
+  cargoHash = "sha256-3cxIP0fo4HYViynayw9UWce80tUQkEfRqchz+qj2xhU=";
+
+  nativeBuildInputs = [installShellFiles];
+
+  postInstall =
+    lib.optionalString (stdenv.buildPlatform.canExecute stdenv.hostPlatform)
+    # bash
+    ''
+      installShellCompletion --cmd ticket \
+        --bash <($out/bin/ticket --completions bash) \
+        --fish <($out/bin/ticket --completions fish) \
+        --zsh <($out/bin/ticket --completions zsh)
+    '';
 
   meta = {
     description = "Ticket - A CLI tool for generating and printing styled tickets to a escpos printer";

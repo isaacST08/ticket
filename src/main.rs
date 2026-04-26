@@ -2,12 +2,13 @@ use clap::{
     CommandFactory, Parser,
     builder::styling::{AnsiColor, Effects, Styles},
 };
+use clap_complete::{Shell, generate};
 use derive_typst_intoval::{IntoDict, IntoValue};
 use escpos::{
     driver::*, errors::Result, printer::Printer, printer_options::PrinterOptions, utils::*,
 };
 use serde::{Deserialize, Serialize};
-use std::{env, fs, path};
+use std::{env, fs, path, process};
 use typst::{
     foundations::{Dict, IntoValue},
     layout::Abs,
@@ -40,10 +41,11 @@ fn get_styles() -> Styles {
 #[command(styles = get_styles())]
 struct Args {
     /// The type of the ticket.
+    #[arg(default_value = "Ticket")]
     ticket_type: String,
 
     /// The title of the ticket.
-    title: String,
+    title: Option<String>,
 
     /// Extra content for the ticket, rendered in typst markdown.
     content: Option<String>,
@@ -76,10 +78,13 @@ struct Args {
     #[arg(long)]
     width: Option<u32>,
 
-    /// Override the config values currently saved with the new ones passed. If the saved values
-    /// are currently blank, will save the new values regardless.
-    #[arg(long, default_value_t = false)]
+    /// Override the existing config values currently saved with the new ones passed.
+    #[arg(long, default_value_t = false, action = clap::ArgAction::SetTrue)]
     set_config: bool,
+
+    /// Generate shell completions
+    #[arg(long)]
+    completions: Option<Shell>,
 }
 
 // **======================================**
@@ -253,6 +258,13 @@ fn print_ticket(
 fn main() -> Result<()> {
     let args = Args::parse();
 
+    // Shell completions.
+    if let Some(shell) = args.completions {
+        let mut cmd = Args::command();
+        generate(shell, &mut cmd, "ticket", &mut std::io::stdout());
+        process::exit(0);
+    }
+
     // Get the ip address, port, and printer width either from the args or
     let (ip_addr, port, width) = {
         let config = get_working_config(&args);
@@ -289,7 +301,7 @@ fn main() -> Result<()> {
     // Convert the cli args into a ticket input.
     let ticket_input = TicketInput {
         ticket_type: args.ticket_type,
-        title: Some(args.title),
+        title: args.title,
         sub_title: args.sub_title,
         due_date_str: args.due_date,
         due_time_str: args.due_time,

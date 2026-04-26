@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 clap = { version = "4.5.48", features = ["color", "derive"] }
+clap_complete = "4.6.2"
 derive_typst_intoval = "0.6.0"
 escpos = { version = "0.17.0", features = ["barcodes", "codes_2d", "graphics", "usb"] }
 serde = "1.0.228"
