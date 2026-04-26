@@ -1,18 +1,22 @@
 use clap::{
-    Parser,
+    CommandFactory, Parser,
     builder::styling::{AnsiColor, Effects, Styles},
 };
 use derive_typst_intoval::{IntoDict, IntoValue};
-use escpos::printer::Printer;
-use escpos::printer_options::PrinterOptions;
-use escpos::utils::*;
-use escpos::{driver::*, errors::Result};
-use std::{env, fs};
-use typst::foundations::{Dict, IntoValue};
-use typst::layout::Abs;
-use typst_as_lib::TypstEngine;
-use typst_as_lib::typst_kit_options::TypstKitFontOptions;
+use escpos::{
+    driver::*, errors::Result, printer::Printer, printer_options::PrinterOptions, utils::*,
+};
+use serde::{Deserialize, Serialize};
+use std::{env, fs, path};
+use typst::{
+    foundations::{Dict, IntoValue},
+    layout::Abs,
+};
+use typst_as_lib::{TypstEngine, typst_kit_options::TypstKitFontOptions};
 
+static CONFIG_FILE_NAME: &str = "config.toml";
+static CONFIG_HOME_DIR: &str = ".config/ticket";
+static DEFAULT_PORT: u16 = 9100;
 static TYPST_TEMPLATE_FILE: &str = include_str!("./ticket.typ");
 
 // **===================================**
@@ -62,11 +66,118 @@ struct Args {
 
     /// The ip address of the escpos printer.
     #[arg(short, long)]
-    ip_addr: String,
+    ip_addr: Option<String>,
 
     /// The network port of the escpos printer.
-    #[arg(short, long, default_value_t = 9100)]
-    port: u16,
+    #[arg(short, long)]
+    port: Option<u16>,
+
+    /// The width that the printer can print.
+    #[arg(long)]
+    width: Option<u32>,
+
+    /// Override the config values currently saved with the new ones passed. If the saved values
+    /// are currently blank, will save the new values regardless.
+    #[arg(long, default_value_t = false)]
+    set_config: bool,
+}
+
+// **======================================**
+// ||          <<<<< CONFIG >>>>>          ||
+// **======================================**
+
+#[derive(Serialize, Deserialize, Default)]
+struct Config {
+    ip_addr: Option<String>,
+    port: Option<u16>,
+    width: Option<u32>,
+}
+
+impl Clone for Config {
+    fn clone(&self) -> Config {
+        Config {
+            ip_addr: self.ip_addr.clone(),
+            port: self.port,
+            width: self.width,
+        }
+    }
+}
+
+fn get_config_path() -> Option<path::PathBuf> {
+    // Try to get the user's home path, otherwise return None.
+    let home_path = env::home_dir()?;
+
+    // Construct the config path.
+    let config_path = path::Path::new(&home_path).join(CONFIG_HOME_DIR);
+
+    if let Ok(config_path_exists) = fs::exists(&config_path) {
+        if !config_path_exists && fs::create_dir(&config_path).is_err() {
+            return None;
+        }
+    } else {
+        return None;
+    }
+
+    Some(config_path)
+}
+
+fn get_file_config() -> Config {
+    if let Some(config_path) = get_config_path() {
+        let config_file_path = path::Path::new(&config_path).join(CONFIG_FILE_NAME);
+
+        // if fs::exists(&config_file_path).unwrap_or(false) {
+        if let Ok(config_file_content) = fs::read_to_string(config_file_path) {
+            toml::from_str(&config_file_content).unwrap_or(Config::default())
+        } else {
+            Config::default()
+        }
+    } else {
+        Config::default()
+    }
+}
+
+fn get_working_config(args: &Args) -> Config {
+    let file_config = get_file_config();
+
+    Config {
+        ip_addr: args.ip_addr.clone().or(file_config.ip_addr),
+        port: Some(
+            args.port
+                .unwrap_or(file_config.port.unwrap_or(DEFAULT_PORT)),
+        ),
+        width: args.width.or(file_config.width),
+    }
+}
+
+fn write_config(args: &Args) -> bool {
+    // Get the config that is currently saved.
+    let current_config = get_file_config();
+
+    // Update the config using either the args or existing config as the base.
+    let updated_config: Config = if args.set_config {
+        Config {
+            ip_addr: args.ip_addr.clone().or(current_config.ip_addr),
+            port: args.port.or(current_config.port),
+            width: args.width.or(current_config.width),
+        }
+    } else {
+        Config {
+            ip_addr: current_config.ip_addr.or(args.ip_addr.clone()),
+            port: current_config.port.or(args.port),
+            width: current_config.width.or(args.width),
+        }
+    };
+
+    // Write the new config file and return the result of the operation.
+    if let Some(config_path) = get_config_path() {
+        if let Ok(toml_config) = toml::to_string(&updated_config) {
+            fs::write(config_path.join(CONFIG_FILE_NAME), toml_config).is_ok()
+        } else {
+            false
+        }
+    } else {
+        false
+    }
 }
 
 // **======================================**
@@ -112,7 +223,12 @@ fn generate_ticket_png(ticket_input: TicketInput) -> Vec<u8> {
 // ||          <<<<< PRINTING >>>>>          ||
 // **========================================**
 
-fn print_ticket(printer_ip: &str, printer_port: u16, ticket_img: Vec<u8>) -> Result<()> {
+fn print_ticket(
+    printer_ip: &str,
+    printer_port: u16,
+    printer_width: u32,
+    ticket_img: Vec<u8>,
+) -> Result<()> {
     let driver = NetworkDriver::open(printer_ip, printer_port, None)?;
 
     let mut printer = Printer::new(driver, Protocol::default(), Some(PrinterOptions::default()));
@@ -122,7 +238,7 @@ fn print_ticket(printer_ip: &str, printer_port: u16, ticket_img: Vec<u8>) -> Res
         .init()?
         .bit_image_from_bytes_option(
             ticket_img.as_slice(),
-            BitImageOption::new(Some(560), None, BitImageSize::Normal)?,
+            BitImageOption::new(Some(printer_width), None, BitImageSize::Normal)?,
         )?
         .feed()?
         .print_cut()?;
@@ -137,26 +253,38 @@ fn print_ticket(printer_ip: &str, printer_port: u16, ticket_img: Vec<u8>) -> Res
 fn main() -> Result<()> {
     let args = Args::parse();
 
-    // Generate the directory which will store configuration for this app.
-    let config_path: Option<std::path::PathBuf> = match env::home_dir() {
-        Some(home_path) => {
-            let path = std::path::Path::new(&home_path).join(".config/ticket");
+    // Get the ip address, port, and printer width either from the args or
+    let (ip_addr, port, width) = {
+        let config = get_working_config(&args);
 
-            if let Ok(path_exists) = fs::exists(&path) {
-                if path_exists {
-                    Some(path)
-                } else {
-                    match fs::create_dir(&path) {
-                        Ok(_) => Some(path),
-                        Err(_) => None,
-                    }
-                }
-            } else {
-                None
-            }
-        }
-        None => None,
+        let port = config.port.unwrap_or(DEFAULT_PORT);
+
+        let ip_addr = config.ip_addr.unwrap_or_else(|| {
+            Args::command().error(
+                clap::error::ErrorKind::MissingRequiredArgument,
+                format!(
+                    "The '--ip-addr' argument is required if a defualt is not set in '~/{}/{}'.",
+                    CONFIG_HOME_DIR, CONFIG_FILE_NAME
+                ),
+            ).exit();
+        });
+
+        let width =
+            config.width.unwrap_or_else(|| {
+                Args::command().error(
+                clap::error::ErrorKind::MissingRequiredArgument,
+                format!(
+                    "The '--width' argument is required if a defualt is not set in '~/{}/{}'.",
+                    CONFIG_HOME_DIR, CONFIG_FILE_NAME
+                ),
+            ).exit();
+            });
+
+        (ip_addr, port, width)
     };
+
+    // Update the values saved in the configuration file.
+    write_config(&args);
 
     // Convert the cli args into a ticket input.
     let ticket_input = TicketInput {
@@ -169,14 +297,9 @@ fn main() -> Result<()> {
         revision: args.revision,
     };
 
-    match config_path {
-        Some(path) => println!("Config dir: {}", path.display()),
-        None => println!("Failed to resolve config path."),
-    }
-
+    // Print the ticket.
     let ticket_img = generate_ticket_png(ticket_input);
-
-    print_ticket(args.ip_addr.as_str(), args.port, ticket_img)?;
+    print_ticket(ip_addr.as_str(), port, width, ticket_img)?;
 
     Ok(())
 }
