@@ -13,6 +13,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
   meta = {
     description = "Ticket - A CLI tool for generating and printing styled tickets to a escpos printer";
     homepage = "https://codeberg.org/isaacST08/ticket/";
+    license = lib.licenses.mit;
     mainProgram = "ticket";
     platforms = with lib.platforms; lib.flatten [linux darwin];
   };
