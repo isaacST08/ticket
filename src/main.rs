@@ -83,9 +83,21 @@ struct Args {
     #[arg(long, default_value_t = false, action = clap::ArgAction::SetTrue)]
     set_config: bool,
 
+    /// Don't print the ticket after it has been generated.
+    #[arg(long, default_value_t = false, action = clap::ArgAction::SetTrue)]
+    dont_print: bool,
+
+    /// Optional path to save the generated ticket to as a PNG.
+    #[arg(short, long)]
+    output: Option<String>,
+
     /// Generate shell completions
     #[arg(long)]
     completions: Option<Shell>,
+
+    /// The command to generate the completion for. Useful for making aliases.
+    #[arg(long, default_value = "ticket")]
+    completions_cmd: String,
 }
 
 // **======================================**
@@ -178,12 +190,10 @@ fn write_config(args: &Args) -> bool {
     };
 
     // Write the new config file and return the result of the operation.
-    if let Some(config_path) = get_config_path() {
-        if let Ok(toml_config) = toml::to_string(&updated_config) {
-            fs::write(config_path.join(CONFIG_FILE_NAME), toml_config).is_ok()
-        } else {
-            false
-        }
+    if let Some(config_path) = get_config_path()
+        && let Ok(toml_config) = toml::to_string(&updated_config)
+    {
+        fs::write(config_path.join(CONFIG_FILE_NAME), toml_config).is_ok()
     } else {
         false
     }
@@ -236,7 +246,7 @@ fn print_ticket(
     printer_ip: &str,
     printer_port: u16,
     printer_width: u32,
-    ticket_img: Vec<u8>,
+    ticket_img: &Vec<u8>,
 ) -> Result<()> {
     let driver = NetworkDriver::open(printer_ip, printer_port, None)?;
 
@@ -265,7 +275,12 @@ fn main() -> Result<()> {
     // Shell completions.
     if let Some(shell) = args.completions {
         let mut cmd = Args::command();
-        generate(shell, &mut cmd, "ticket", &mut std::io::stdout());
+        generate(
+            shell,
+            &mut cmd,
+            args.completions_cmd,
+            &mut std::io::stdout(),
+        );
         process::exit(0);
     }
 
@@ -303,9 +318,20 @@ fn main() -> Result<()> {
         revision: args.revision,
     };
 
-    // Print the ticket.
+    // Generate the ticket.
     let ticket_img = generate_ticket_png(ticket_input);
-    print_ticket(ip_addr.as_str(), port, width, ticket_img)?;
+
+    // Print the ticket.
+    if !args.dont_print {
+        print_ticket(ip_addr.as_str(), port, width, &ticket_img)?;
+    }
+
+    // If an output file path was set, save the image of the generated ticket there.
+    if let Some(output_file_path_str) = args.output
+        && let Err(e) = fs::write(output_file_path_str, &ticket_img)
+    {
+        println!("Error: Failed to write ticket image to file.\nCause: {e}");
+    }
 
     Ok(())
 }
