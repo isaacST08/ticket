@@ -1,6 +1,6 @@
 [package]
 name = "ticket"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 
 [dependencies]
@@ -8,6 +8,7 @@ clap = { version = "4.5.48", features = ["color", "derive"] }
 clap_complete = "4.6.2"
 derive_typst_intoval = "0.6.0"
 escpos = { version = "0.17.0", features = ["barcodes", "codes_2d", "graphics", "usb"] }
+qrcode = "0.14.1"
 serde = "1.0.228"
 toml = "1.1.2"
 typst = "0.14.2"

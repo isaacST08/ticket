@@ -6,11 +6,11 @@
 }:
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "ticket";
-  version = "0.1.0";
+  version = "0.2.0";
 
   src = ../.;
 
-  cargoHash = "sha256-3cxIP0fo4HYViynayw9UWce80tUQkEfRqchz+qj2xhU=";
+  cargoHash = "sha256-fzH1G1ffWSAE4sz3wSnF607HzRiuCax/VWQuGPV5RUQ=";
 
   nativeBuildInputs = [installShellFiles];
 

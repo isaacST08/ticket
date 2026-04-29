@@ -7,6 +7,7 @@ use derive_typst_intoval::{IntoDict, IntoValue};
 use escpos::{
     driver::*, errors::Result, printer::Printer, printer_options::PrinterOptions, utils::*,
 };
+use qrcode::QrCode;
 use serde::{Deserialize, Serialize};
 use std::{env, fs, path, process};
 use typst::{
@@ -66,6 +67,14 @@ struct Args {
     /// The revision of the ticket.
     #[arg(short, long, default_value_t = 1)]
     revision: u16,
+
+    /// A unique id to give the ticket.
+    #[arg(short, long)]
+    uid: Option<String>,
+
+    /// The size in micrometers for each bit of the uid code.
+    #[arg(short = 'b', long, default_value_t = 875)]
+    uid_bit_size: u32,
 
     /// The ip address of the escpos printer.
     #[arg(short, long)]
@@ -199,6 +208,35 @@ fn write_config(args: &Args) -> bool {
     }
 }
 
+// **========================================**
+// ||          <<<<< BARCODES >>>>>          ||
+// **========================================**
+
+fn generate_qr_code(data: Option<String>) -> Option<Vec<Vec<bool>>> {
+    if let Some(data_str) = data
+        && let Ok(code) = QrCode::new(data_str.as_bytes())
+    {
+        let code_colors = code.to_colors();
+        let width = code.width();
+
+        let mut binary_code: Vec<Vec<bool>> = Vec::new();
+
+        for y in 0..width {
+            let mut row: Vec<bool> = Vec::new();
+            for x in 0..width {
+                if let Some(c) = code_colors.get(y * width + x) {
+                    row.push(c.select(true, false));
+                }
+            }
+            binary_code.push(row);
+        }
+
+        Some(binary_code)
+    } else {
+        None
+    }
+}
+
 // **======================================**
 // ||          <<<<< TICKET >>>>>          ||
 // **======================================**
@@ -211,6 +249,8 @@ struct TicketInput {
     due_date_str: Option<String>,
     due_time_str: Option<String>,
     extra_content: Option<String>,
+    uid_binary_code: Option<Vec<Vec<bool>>>,
+    uid_bit_size: Option<u32>,
     revision: u16,
 }
 
@@ -315,6 +355,8 @@ fn main() -> Result<()> {
         due_date_str: args.due_date,
         due_time_str: args.due_time,
         extra_content: args.content,
+        uid_binary_code: generate_qr_code(args.uid),
+        uid_bit_size: Some(args.uid_bit_size),
         revision: args.revision,
     };
 

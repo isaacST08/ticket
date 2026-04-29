@@ -23,6 +23,10 @@
 #let due_time_str = sys.inputs.at("due_time_str", default: none)
 #let extra_content = sys.inputs.at("extra_content", default: none)
 #let ticket_revision = int(sys.inputs.at("revision", default: 1))
+#let uid_binary_code = sys.inputs.at("uid_binary_code", default: none)
+#let uid_bit_size = (
+  float(sys.inputs.at("uid_bit_size", default: 675)) * 0.001mm
+)
 
 
 // **==========================================**
@@ -96,6 +100,22 @@
   )
 }
 
+#let displayBinaryCode(binary_code, bit_size) = {
+  return grid(
+    columns: binary_code.first(default: (true,)).len(),
+    gutter: 0pt,
+    inset: 0pt,
+
+    ..binary_code
+      .flatten()
+      .map(e => square(
+        size: bit_size,
+        stroke: none,
+        fill: if e { black } else { white },
+      ))
+  )
+}
+
 #let ticketTemplate(
   ticket_type,
   title: none,
@@ -103,6 +123,8 @@
   due_date_str: none,
   due_time_str: none,
   ticket_revision: 0,
+  uid_binary_code: none,
+  uid_bit_size: 0.675mm,
   content: none,
 ) = {
   let due_dt = parseDatetime(due_date_str, due_time_str)
@@ -143,7 +165,10 @@
             font_size => box(
               inset: (x: 6pt),
               rect(
-                text(size: font_size, weight: 900, upper(ticket_type.trim())),
+                text(size: font_size, weight: 900, upper(eval(
+                  ticket_type.trim(),
+                  mode: "markup",
+                ))),
                 inset: 2.5mm,
               ),
             ),
@@ -155,7 +180,14 @@
             title_min_font_size,
             title_max_font_size,
             font_size => text(
-              underline(smallcaps(title), stroke: (cap: "round")),
+              underline(
+                smallcaps(if title != none {
+                  eval(title, mode: "markup")
+                } else { title }),
+                stroke: (
+                  cap: "round",
+                ),
+              ),
               size: font_size,
               weight: 600,
             ),
@@ -167,7 +199,9 @@
             sub_title_min_font_size,
             sub_title_max_font_size,
             font_size => text(
-              smallcaps(sub_title),
+              smallcaps(if sub_title != none {
+                eval(sub_title, mode: "markup")
+              } else { sub_title }),
               size: font_size,
               weight: 600,
               style: "italic",
@@ -197,12 +231,22 @@
           },
 
           // Render any extra content.
-          if (content != none) [
+          if (content != none or uid_binary_code != none) [
             #v(1.5mm)
             #line(length: 98%, stroke: (cap: "round", thickness: 1.2pt))
             #v(-9pt)
-            #set align(left)
-            #eval(content, mode: "markup")
+
+            #if (content != none) [
+              #set align(left)
+              #eval(content, mode: "markup")
+            ]
+
+            #if (uid_binary_code != none) [
+              #align(bottom + right, displayBinaryCode(
+                uid_binary_code,
+                uid_bit_size,
+              ))
+            ]
           ],
         )
 
@@ -241,6 +285,8 @@
   due_date_str: due_date_str,
   due_time_str: due_time_str,
   content: extra_content,
+  uid_binary_code: uid_binary_code,
+  uid_bit_size: uid_bit_size,
   ticket_revision: ticket_revision,
 )
 
