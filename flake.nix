@@ -2,9 +2,14 @@
   description = "Ticket - A CLI tool for generating and printing styled tickets to a escpos printer";
 
   inputs = {
-    nixpkgs.url = "https://flakehub.com/f/NixOS/nixpkgs/0.1"; # unstable Nixpkgs
+    nixpkgs.url = "nixpkgs/nixos-unstable";
     fenix = {
-      url = "https://flakehub.com/f/nix-community/fenix/0.1";
+      url = "github:nix-community/fenix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    flake-utils.url = "github:numtide/flake-utils";
+    naersk = {
+      url = "github:nix-community/naersk";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -28,17 +33,26 @@
             };
           }
       );
+
+    additionalTargets = [
+      "armv7-unknown-linux-gnueabihf"
+      "armv7-unknown-linux-musleabihf"
+      "aarch64-unknown-linux-musl"
+    ];
   in {
     overlays.default = final: prev: {
       rustToolchain = with inputs.fenix.packages.${prev.stdenv.hostPlatform.system};
         combine (
-          with stable; [
-            clippy
-            rustc
-            cargo
-            rustfmt
-            rust-src
+          [
+            stable.clippy
+            stable.rustc
+            stable.cargo
+            stable.rustfmt
+            stable.rust-src
           ]
+          ++ (
+            builtins.map (e: targets.${e}.stable.rust-std) additionalTargets
+          )
         );
     };
 
@@ -57,6 +71,9 @@
             cargo-watch
             rust-analyzer
             self.formatter.${system}
+            cargo-zigbuild
+            zig
+            zls
           ];
 
           env = {
