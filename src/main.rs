@@ -72,8 +72,8 @@ struct Args {
     #[arg(short, long)]
     uid: Option<String>,
 
-    /// The size in micrometers for each bit of the uid code.
-    #[arg(short = 'b', long, default_value_t = 875)]
+    /// The size in milli-pixels for each bit of the uid code.
+    #[arg(short = 'b', long, default_value_t = 4800)]
     uid_bit_size: u32,
 
     /// The ip address of the escpos printer.
@@ -87,6 +87,10 @@ struct Args {
     /// The width that the printer can print.
     #[arg(long)]
     width: Option<u32>,
+
+    /// The scale that tickets will be printed at. Effects elements, not width.
+    #[arg(long, default_value_t = 1.0)]
+    scale: f32,
 
     /// Override the existing config values currently saved with the new ones passed.
     #[arg(long, default_value_t = false, action = clap::ArgAction::SetTrue)]
@@ -252,6 +256,7 @@ struct TicketInput {
     uid_binary_code: Option<Vec<Vec<bool>>>,
     uid_bit_size: Option<u32>,
     revision: u16,
+    width: Option<u32>,
 }
 
 // Implement Into<Dict> manually, so we can just pass the struct
@@ -262,7 +267,7 @@ impl From<TicketInput> for Dict {
     }
 }
 
-fn generate_ticket_png(ticket_input: TicketInput) -> Vec<u8> {
+fn generate_ticket_png(ticket_input: TicketInput, scale: f32) -> Vec<u8> {
     let template = TypstEngine::builder()
         .main_file(TYPST_TEMPLATE_FILE)
         .search_fonts_with(TypstKitFontOptions::default().include_system_fonts(false))
@@ -273,7 +278,7 @@ fn generate_ticket_png(ticket_input: TicketInput) -> Vec<u8> {
         .output
         .expect("typst::compile() returned an error!");
 
-    typst_render::render_merged(&doc, 3.0, Abs::pt(0.0), Default::default())
+    typst_render::render_merged(&doc, scale, Abs::pt(0.0), Default::default())
         .encode_png()
         .expect("Could not generate png.")
 }
@@ -282,12 +287,7 @@ fn generate_ticket_png(ticket_input: TicketInput) -> Vec<u8> {
 // ||          <<<<< PRINTING >>>>>          ||
 // **========================================**
 
-fn print_ticket(
-    printer_ip: &str,
-    printer_port: u16,
-    printer_width: u32,
-    ticket_img: &Vec<u8>,
-) -> Result<()> {
+fn print_ticket(printer_ip: &str, printer_port: u16, ticket_img: &Vec<u8>) -> Result<()> {
     let driver = NetworkDriver::open(printer_ip, printer_port, None)?;
 
     let mut printer = Printer::new(driver, Protocol::default(), Some(PrinterOptions::default()));
@@ -297,7 +297,7 @@ fn print_ticket(
         .init()?
         .bit_image_from_bytes_option(
             ticket_img.as_slice(),
-            BitImageOption::new(Some(printer_width), None, BitImageSize::Normal)?,
+            BitImageOption::new(None, None, BitImageSize::Normal)?,
         )?
         .feed()?
         .print_cut()?;
@@ -358,14 +358,15 @@ fn main() -> Result<()> {
         uid_binary_code: generate_qr_code(args.uid),
         uid_bit_size: Some(args.uid_bit_size),
         revision: args.revision,
+        width: Some((width as f32 / args.scale).floor() as u32),
     };
 
     // Generate the ticket.
-    let ticket_img = generate_ticket_png(ticket_input);
+    let ticket_img = generate_ticket_png(ticket_input, args.scale);
 
     // Print the ticket.
     if !args.dont_print {
-        print_ticket(ip_addr.as_str(), port, width, &ticket_img)?;
+        print_ticket(ip_addr.as_str(), port, &ticket_img)?;
     }
 
     // If an output file path was set, save the image of the generated ticket there.
